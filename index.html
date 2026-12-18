@@ -100,7 +100,7 @@
     <!-- ===================================================================== -->
     <!-- MAIN WORKSPACE (LEFT: 2D CAD CANVAS / RIGHT: SIMULATION & SPECS)      -->
     <!-- ===================================================================== -->
-    <main class="flex-1 max-w-[1520px] w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <main class="flex-1 max-w-[1520px] w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
         <!-- LEFT 8 COLS: INTERACTIVE 2D MECHANICAL CAD CANVAS -->
         <section class="lg:col-span-8 flex flex-col gap-3">
@@ -132,8 +132,8 @@
             </div>
 
             <!-- 2D CAD Blueprint Container -->
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 flex-1 flex flex-col justify-between relative overflow-hidden">
-                <div class="flex items-center justify-between pb-2.5 mb-2 border-b border-slate-100 gap-2">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5 relative overflow-hidden">
+                <div class="flex items-center justify-between pb-2.5 border-b border-slate-100 gap-2">
                     <div class="flex items-center gap-2">
                         <span id="cadPlanBadge" class="px-2.5 py-0.5 rounded-md bg-blue-600 text-white font-mono text-xs font-black">PLAN A-2</span>
                         <h2 id="cadTitle" class="text-sm sm:text-base font-black text-slate-900">俯視機構配置圖 — 上方 Y-Z 軸空中跨軌移載 ＋ 上方獨立回流皮帶</h2>
