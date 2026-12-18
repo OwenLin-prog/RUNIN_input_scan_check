@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RUNIN 進料端掃碼與回流結構 — 互動式 2D 機構配置圖</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        /* Conveyor Belt Animated Stripes */
+        .belt-forward {
+            stroke-dasharray: 12 10;
+            animation: moveRight 0.9s linear infinite;
+        }
+        .belt-reverse {
+            stroke-dasharray: 12 10;
+            animation: moveLeft 0.9s linear infinite;
+        }
+        @keyframes moveRight {
+            from { stroke-dashoffset: 22; }
+            to { stroke-dashoffset: 0; }
+        }
+        @keyframes moveLeft {
+            from { stroke-dashoffset: 0; }
+            to { stroke-dashoffset: 22; }
+        }
+
+        /* Scanner Laser Pulse */
+        @keyframes scanPulse {
+            0%, 100% { opacity: 0.15; }
+            50% { opacity: 0.95; }
+        }
+        .scan-beam-active {
+            animation: scanPulse 0.35s ease-in-out infinite;
+        }
+
+        /* Interactive SVG Hotspot */
+        .cad-hotspot {
+            cursor: pointer;
+            transition: opacity 0.2s ease, filter 0.2s ease;
+        }
+        .cad-hotspot:hover {
+            filter: drop-shadow(0 0 6px rgba(14, 165, 233, 0.75));
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ===================================================================== -->
+    <!-- TOP HEADER & PLAN SWITCHER BAR                                        -->
+    <!-- ===================================================================== -->
+    <header class="bg-slate-900 text-white border-b border-slate-700 px-4 sm:px-6 py-3 sticky top-0 z-30 shadow-md">
+        <div class="max-w-[1520px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand & Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shrink-0">
+                    <i class="fa-solid fa-drafting-compass text-lg"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-sm sm:text-base font-black tracking-wide">RUNIN 進料端改造 — 互動式 2D 機構配置圖</h1>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                            流道寬 100mm · 間距 145mm
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">
+                        掃描手機螢幕 QR Code (DSN) → IPC 與 MES 交握 → 已過站自動由回流傳送結構退回 OP 端
+                    </p>
+                </div>
+            </div>
+
+            <!-- Plan A / Plan B Toggle -->
+            <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 gap-1">
+                <button id="btnPlanA" onclick="switchPlan('A')" class="px-3.5 py-2 rounded-lg text-xs font-extrabold transition flex items-center gap-2 bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow cursor-pointer">
+                    <i class="fa-solid fa-arrows-left-right-to-line"></i>
+                    <span>方案 A：側邊平移回流 (延伸綠軌)</span>
+                </button>
+                <button id="btnPlanB" onclick="switchPlan('B')" class="px-3.5 py-2 rounded-lg text-xs font-extrabold transition flex items-center gap-2 text-slate-300 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>方案 B：下層立體回流 (升降台)</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN WORKSPACE (LEFT: 2D CAD CANVAS / RIGHT: SIMULATION & SPECS)      -->
+    <!-- ===================================================================== -->
+    <main class="flex-1 max-w-[1520px] w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+        <!-- LEFT 8 COLS: INTERACTIVE 2D MECHANICAL CAD CANVAS -->
+        <section class="lg:col-span-8 flex flex-col gap-3">
+            <!-- Simulation Action Strip -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-extrabold text-slate-600 mr-1"><i class="fa-solid fa-play text-blue-600 mr-1"></i>模擬投料：</span>
+                    <button onclick="triggerSim('OK')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 transition cursor-pointer">
+                        <i class="fa-solid fa-circle-check mr-1"></i>需 RUNIN (放行)
+                    </button>
+                    <button onclick="triggerSim('BYPASS')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 transition cursor-pointer">
+                        <i class="fa-solid fa-rotate-left mr-1"></i>已過站 (回流退回)
+                    </button>
+                    <button onclick="triggerSim('SCAN_FAIL')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition cursor-pointer">
+                        <i class="fa-solid fa-qrcode mr-1"></i>讀碼失敗/暗屏
+                    </button>
+                    <button onclick="triggerSim('MES_NG')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 transition cursor-pointer">
+                        <i class="fa-solid fa-ban mr-1"></i>MES 鎖機異常
+                    </button>
+                </div>
+
+                <!-- Lane Selector & Auto Demo -->
+                <div class="flex items-center gap-2 text-xs">
+                    <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                        <button id="btnLane1" onclick="setLane(1)" class="px-2.5 py-1 rounded-md font-bold bg-slate-800 text-white cursor-pointer transition">上軌 L1</button>
+                        <button id="btnLane2" onclick="setLane(2)" class="px-2.5 py-1 rounded-md font-bold text-slate-600 hover:text-slate-900 cursor-pointer transition">下軌 L2</button>
+                    </div>
+                    <button id="btnAutoDemo" onclick="toggleAutoDemo()" class="px-2.5 py-1.5 rounded-lg font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer transition">
+                        <i class="fa-solid fa-repeat mr-1"></i><span id="autoDemoLabel">自動輪播: 關</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2D CAD Blueprint Container -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 flex-1 flex flex-col justify-between relative overflow-hidden">
+                <div class="flex items-center justify-between pb-2.5 mb-2 border-b border-slate-100">
+                    <div class="flex items-center gap-2">
+                        <span id="cadPlanBadge" class="px-2.5 py-0.5 rounded-md bg-blue-600 text-white font-mono text-xs font-black">PLAN A</span>
+                        <h2 id="cadTitle" class="text-sm sm:text-base font-black text-slate-900">俯視機構配置圖 — 側邊平移回流（延伸下緣綠色皮帶）</h2>
+                    </div>
+                    <span class="text-[11px] text-slate-400 hidden sm:inline">
+                        <i class="fa-solid fa-hand-pointer mr-1 text-cyan-600"></i>點擊圖面標註區查看機構 DFM 細節
+                    </span>
+                </div>
+
+                <!-- SVG Canvas Wrapper -->
+                <div class="w-full rounded-xl border border-slate-200 bg-[#fafcff] overflow-hidden relative">
+                    <svg id="cadSvg" viewBox="0 0 1000 540" class="w-full h-auto block select-none">
+                        <defs>
+                            <!-- Fine Engineering CAD Grid -->
+                            <pattern id="cadGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e2e8f0" stroke-width="0.6"/>
+                            </pattern>
+                            <!-- Arrowhead Markers -->
+                            <marker id="dimArrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+                            </marker>
+                            <marker id="flowArrowGreen" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a"/>
+                            </marker>
+                            <marker id="flowArrowBlue" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+                            </marker>
+                        </defs>
+
+                        <!-- Grid Backdrop -->
+                        <rect width="1000" height="540" fill="url(#cadGrid)"/>
+
+                        <!-- ================================================= -->
+                        <!-- LAYER: PLAN A (TOP VIEW - SIDE CROSS-TRANSFER)    -->
+                        <!-- ================================================= -->
+                        <g id="planASvgGroup">
+                            <!-- Zone 1: Manual Feeding Station (Green Dashed Box matching original drawing) -->
+                            <rect x="115" y="72" width="275" height="250" rx="18" fill="#f0fdf4" fill-opacity="0.45" stroke="#16a34a" stroke-width="2.2" stroke-dasharray="10 6"/>
+                            <rect x="200" y="328" width="105" height="26" rx="6" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+                            <text x="252" y="345" text-anchor="middle" fill="#15803d" font-size="12" font-weight="800">人工投料站</text>
+
+                            <!-- Zone 2: NEW Scan & Cross-Transfer Zone (Amber/Cyan Highlight) -->
+                            <g class="cad-hotspot" onclick="inspectPart('scanZone')">
+                                <rect x="396" y="64" width="166" height="266" rx="14" fill="#ecfeff" fill-opacity="0.7" stroke="#0891b2" stroke-width="2.5" stroke-dasharray="8 4"/>
+                                <rect x="406" y="36" width="146" height="24" rx="6" fill="#0891b2"/>
+                                <text x="479" y="52" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="800">新增：掃碼與頂升橫移區</text>
+                            </g>
+
+                            <!-- Zone 3: Cooling Buffer Station (Blue Dashed Box matching original drawing) -->
+                            <rect x="570" y="72" width="388" height="250" rx="18" fill="#eff6ff" fill-opacity="0.45" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="10 6"/>
+                            <rect x="712" y="328" width="108" height="26" rx="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+                            <text x="766" y="345" text-anchor="middle" fill="#1d4ed8" font-size="12" font-weight="800">冷卻緩存站</text>
+
+                            <!-- OP Standing Position (Left) -->
+                            <g transform="translate(36, 175)">
+                                <circle cx="24" cy="24" r="18" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>
+                                <text x="24" y="29" text-anchor="middle" fill="#1e293b" font-size="12" font-weight="900">OP</text>
+                                <text x="24" y="56" text-anchor="middle" fill="#475569" font-size="10.5" font-weight="700">投料 / 取回流</text>
+                            </g>
+
+                            <!-- Main Lane 1 (Upper Track: 100mm width) -->
+                            <rect x="130" y="106" width="810" height="58" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+                            <line x1="138" y1="135" x2="932" y2="135" stroke="#0284c7" stroke-width="3" class="belt-forward"/>
+                            <!-- Cooling unit graphics in Zone 3 Lane 1 -->
+                            <rect x="588" y="110" width="210" height="50" rx="4" fill="#67e8f9" fill-opacity="0.7" stroke="#0891b2" stroke-width="1.5"/>
+                            <circle cx="670" cy="135" r="15" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+                            <circle cx="725" cy="135" r="15" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+                            <text x="615" y="139" fill="#0e7490" font-size="10.5" font-weight="800">冷卻上軌</text>
+
+                            <!-- Main Lane 2 (Lower Track: 100mm width, 145mm pitch) -->
+                            <rect x="130" y="206" width="810" height="58" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+                            <line x1="138" y1="235" x2="932" y2="235" stroke="#0284c7" stroke-width="3" class="belt-forward"/>
+                            <!-- Cooling unit graphics in Zone 3 Lane 2 -->
+                            <rect x="588" y="210" width="210" height="50" rx="4" fill="#86efac" fill-opacity="0.7" stroke="#16a34a" stroke-width="1.5"/>
+                            <circle cx="670" cy="235" r="15" fill="#0f172a" stroke="#4ade80" stroke-width="2"/>
+                            <circle cx="725" cy="235" r="15" fill="#0f172a" stroke="#4ade80" stroke-width="2"/>
+                            <text x="615" y="239" fill="#15803d" font-size="10.5" font-weight="800">冷卻下軌</text>
+
+                            <!-- Dimension Callouts (100mm width & 145mm pitch) -->
+                            <g font-family="JetBrains Mono" font-size="11" font-weight="800" fill="#1d4ed8">
+                                <!-- 100mm Width -->
+                                <line x1="252" y1="106" x2="252" y2="164" stroke="#1d4ed8" stroke-width="1.4" marker-start="url(#dimArrow)" marker-end="url(#dimArrow)"/>
+                                <rect x="195" y="80" width="114" height="20" rx="4" fill="#ffffff" stroke="#38bdf8"/>
+                                <text x="252" y="94" text-anchor="middle">流道寬: 100mm</text>
+                                <!-- 145mm Pitch -->
+                                <line x1="104" y1="135" x2="104" y2="235" stroke="#1d4ed8" stroke-width="1.4" marker-start="url(#dimArrow)" marker-end="url(#dimArrow)"/>
+                                <line x1="104" y1="135" x2="130" y2="135" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="3 2"/>
+                                <line x1="104" y1="235" x2="130" y2="235" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="3 2"/>
+                                <rect x="8" y="142" width="90" height="20" rx="4" fill="#ffffff" stroke="#38bdf8"/>
+                                <text x="53" y="156" text-anchor="middle">間距 145mm</text>
+                            </g>
+
+                            <!-- Pop-up Cross-Transfer Module (Vertical Belts inside Scan Zone) -->
+                            <g class="cad-hotspot" onclick="inspectPart('crossTransfer')">
+                                <rect x="434" y="102" width="92" height="290" rx="6" fill="#f59e0b" fill-opacity="0.16" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5 3"/>
+                                <line x1="464" y1="115" x2="464" y2="386" stroke="#d97706" stroke-width="2.5" stroke-dasharray="6 4"/>
+                                <line x1="496" y1="115" x2="496" y2="386" stroke="#d97706" stroke-width="2.5" stroke-dasharray="6 4"/>
+                                <text x="480" y="294" text-anchor="middle" fill="#b45309" font-size="10.5" font-weight="800">頂升橫移機構</text>
+                                <text x="480" y="308" text-anchor="middle" fill="#b45309" font-size="9.5" font-weight="600">(Pop-up Transfer)</text>
+                            </g>
+
+                            <!-- Anti-Glare Hood + Central Divider + 2 Scanners -->
+                            <g class="cad-hotspot" onclick="inspectPart('scanner')">
+                                <!-- Central anti-crosstalk divider -->
+                                <rect x="415" y="180" width="130" height="10" rx="2" fill="#0f172a"/>
+                                <text x="480" y="188" text-anchor="middle" fill="#94a3b8" font-size="7.5" font-weight="700">霧黑中央防串讀隔板</text>
+                                <!-- Scanner 1 (Lane 1) -->
+                                <rect x="454" y="120" width="52" height="30" rx="5" fill="#1e293b" stroke="#22d3ee" stroke-width="2"/>
+                                <text x="480" y="139" text-anchor="middle" fill="#67e8f9" font-family="JetBrains Mono" font-size="9.5" font-weight="800">QR-1</text>
+                                <!-- Scanner 2 (Lane 2) -->
+                                <rect x="454" y="220" width="52" height="30" rx="5" fill="#1e293b" stroke="#22d3ee" stroke-width="2"/>
+                                <text x="480" y="239" text-anchor="middle" fill="#67e8f9" font-family="JetBrains Mono" font-size="9.5" font-weight="800">QR-2</text>
+                                <!-- Stopper Cylinders (x2) -->
+                                <rect id="planAStopper1" x="526" y="112" width="10" height="46" rx="2" fill="#ef4444" stroke="#7f1d1d"/>
+                                <rect id="planAStopper2" x="526" y="212" width="10" height="46" rx="2" fill="#ef4444" stroke="#7f1d1d"/>
+                            </g>
+
+                            <!-- Scan Laser Flash Indicators (Hidden until scanning) -->
+                            <circle id="planAScanBeam1" cx="480" cy="135" r="24" fill="#22d3ee" opacity="0" class="pointer-events-none"/>
+                            <circle id="planAScanBeam2" cx="480" cy="235" r="24" fill="#22d3ee" opacity="0" class="pointer-events-none"/>
+
+                            <!-- Interlock Warning Badge (Shows when Lane 1 crosses Lane 2) -->
+                            <g id="planAInterlockBadge" opacity="0">
+                                <rect x="398" y="168" width="164" height="22" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+                                <text x="480" y="183" text-anchor="middle" fill="#b45309" font-size="10" font-weight="800">🔒 雙軌互鎖：下軌暫停放行</text>
+                            </g>
+
+                            <!-- RETURN CONVEYOR (Extended Green Belt along Bottom) -->
+                            <g class="cad-hotspot" onclick="inspectPart('returnBeltA')">
+                                <!-- Existing Green Belt Segment (Right) -->
+                                <rect x="540" y="388" width="400" height="52" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+                                <text x="740" y="418" text-anchor="middle" fill="#15803d" font-size="11.5" font-weight="800">既有下緣綠色皮帶 (對接整合)</text>
+                                <!-- Newly Extended Return Conveyor (Left to OP) -->
+                                <rect x="115" y="388" width="425" height="52" rx="4" fill="#bbf7d0" stroke="#15803d" stroke-width="2.2"/>
+                                <line x1="528" y1="414" x2="128" y2="414" stroke="#15803d" stroke-width="3.5" class="belt-reverse"/>
+                                <text x="348" y="458" text-anchor="middle" fill="#15803d" font-size="12" font-weight="900">◀── 新增向左延伸：自動回流傳送皮帶 (寬 100mm，逆向退回 OP 端)</text>
+
+                                <!-- OP End Return Buffer Stopper & Full Sensor -->
+                                <rect x="115" y="386" width="12" height="56" rx="2" fill="#0f172a"/>
+                                <rect x="129" y="394" width="130" height="40" rx="4" fill="#fef9c3" fill-opacity="0.7" stroke="#ca8a04" stroke-dasharray="4 2"/>
+                                <text x="194" y="418" text-anchor="middle" fill="#854d0e" font-size="10" font-weight="800">滿料緩衝區 (3~4台)</text>
+                            </g>
+
+                            <!-- OP End 3-Color Status Tower Lamp (Plan A) -->
+                            <g class="cad-hotspot" onclick="inspectPart('opLamp')" transform="translate(34, 376)">
+                                <rect x="0" y="0" width="66" height="78" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+                                <text x="33" y="15" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="800">OP 退料燈</text>
+                                <circle id="lampABlue" cx="33" cy="30" r="7.5" fill="#1e3a8a" stroke="#60a5fa" stroke-width="1"/>
+                                <circle id="lampAYellow" cx="33" cy="48" r="7.5" fill="#422006" stroke="#facc15" stroke-width="1"/>
+                                <circle id="lampARed" cx="33" cy="66" r="7.5" fill="#450a0a" stroke="#f87171" stroke-width="1"/>
+                            </g>
+
+                            <!-- Legend Strip at Bottom -->
+                            <g transform="translate(115, 492)" font-size="11" font-weight="700" fill="#475569">
+                                <circle cx="8" cy="8" r="5" fill="#2563eb"/><text x="18" y="12">藍燈 = 已過站 (免 RUNIN)</text>
+                                <circle cx="192" cy="8" r="5" fill="#eab308"/><text x="202" y="12">黃燈 = 讀碼失敗 / 暗屏復投</text>
+                                <circle cx="390" cy="8" r="5" fill="#ef4444"/><text x="400" y="12">紅燈 = MES 異常 / 鎖機隔離</text>
+                                <rect x="595" y="1" width="14" height="14" rx="3" fill="#10b981"/><text x="615" y="12">綠機 = 正常放行進冷卻站</text>
+                            </g>
+
+                            <!-- Animated Phone / Carrier Token (Plan A) -->
+                            <g id="phoneTokenA" transform="translate(148, 121)" opacity="0">
+                                <rect x="0" y="0" width="44" height="28" rx="5" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+                                <rect x="5" y="4" width="24" height="20" rx="2" fill="#ffffff"/>
+                                <!-- Mini QR Code icon on screen -->
+                                <rect x="9" y="7" width="6" height="6" fill="#0f172a"/>
+                                <rect x="18" y="7" width="6" height="6" fill="#0f172a"/>
+                                <rect x="9" y="15" width="6" height="6" fill="#0f172a"/>
+                                <rect x="19" y="16" width="5" height="5" fill="#0f172a"/>
+                                <text id="phoneTagA" x="22" y="-6" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono" font-size="9.5" font-weight="900">DUT</text>
+                            </g>
+                        </g>
+
+                        <!-- ================================================= -->
+                        <!-- LAYER: PLAN B (DUAL VIEW: TOP + SIDE ELEVATION)   -->
+                        <!-- ================================================= -->
+                        <g id="planBSvgGroup" class="hidden">
+                            <!-- SUB-VIEW 1: TOP VIEW (y=12..238) -->
+                            <rect x="18" y="14" width="964" height="224" rx="12" fill="#ffffff" fill-opacity="0.82" stroke="#cbd5e1" stroke-width="1.5"/>
+                            <rect x="30" y="24" width="225" height="22" rx="5" fill="#1e293b"/>
+                            <text x="142" y="39" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">1. 俯視圖 (TOP VIEW) — 零增加寬度</text>
+
+                            <!-- Zone boxes (Compact) -->
+                            <rect x="120" y="56" width="265" height="168" rx="12" fill="#f0fdf4" fill-opacity="0.5" stroke="#16a34a" stroke-width="1.8" stroke-dasharray="8 4"/>
+                            <text x="252" y="73" text-anchor="middle" fill="#15803d" font-size="11" font-weight="800">人工投料站 (100mm×2)</text>
+
+                            <g class="cad-hotspot" onclick="inspectPart('lifter')">
+                                <rect x="394" y="52" width="166" height="176" rx="12" fill="#ecfeff" fill-opacity="0.75" stroke="#0891b2" stroke-width="2.2" stroke-dasharray="6 4"/>
+                                <text x="477" y="70" text-anchor="middle" fill="#0e7490" font-size="11" font-weight="800">雙軌獨立掃碼 + 升降台</text>
+                            </g>
+
+                            <rect x="570" y="56" width="390" height="168" rx="12" fill="#eff6ff" fill-opacity="0.5" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="8 4"/>
+                            <text x="765" y="73" text-anchor="middle" fill="#1d4ed8" font-size="11" font-weight="800">冷卻緩存站</text>
+
+                            <!-- Lane 1 & Lane 2 Tracks (Top View) -->
+                            <rect x="130" y="84" width="815" height="46" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.4"/>
+                            <line x1="138" y1="107" x2="936" y2="107" stroke="#0284c7" stroke-width="2.8" class="belt-forward"/>
+                            <rect x="434" y="82" width="88" height="50" rx="5" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2"/>
+                            <text x="478" y="110" text-anchor="middle" fill="#3730a3" font-size="10" font-weight="900">升降台 L1</text>
+
+                            <rect x="130" y="156" width="815" height="46" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.4"/>
+                            <line x1="138" y1="179" x2="936" y2="179" stroke="#0284c7" stroke-width="2.8" class="belt-forward"/>
+                            <rect x="434" y="154" width="88" height="50" rx="5" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2"/>
+                            <text x="478" y="182" text-anchor="middle" fill="#3730a3" font-size="10" font-weight="900">升降台 L2</text>
+
+                            <!-- Central Divider -->
+                            <rect x="414" y="138" width="128" height="8" rx="2" fill="#0f172a"/>
+                            <text x="78" y="146" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="800">雙軌完全獨立</text>
+                            <text x="78" y="160" text-anchor="middle" fill="#059669" font-size="10" font-weight="700">零跨軌互鎖！</text>
+
+                            <!-- Animated Phone (Plan B Top View) -->
+                            <g id="phoneTokenBTop" transform="translate(148, 95)" opacity="0">
+                                <rect x="0" y="0" width="40" height="24" rx="4" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
+                                <rect x="5" y="4" width="22" height="16" rx="2" fill="#ffffff"/>
+                            </g>
+
+                            <!-- SUB-VIEW 2: SIDE ELEVATION VIEW (y=252..526) -->
+                            <rect x="18" y="252" width="964" height="274" rx="12" fill="#ffffff" fill-opacity="0.92" stroke="#94a3b8" stroke-width="1.5"/>
+                            <rect x="30" y="262" width="295" height="22" rx="5" fill="#4f46e5"/>
+                            <text x="177" y="277" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">2. 側視剖面圖 (SIDE VIEW) — 上下雙層立體回流</text>
+
+                            <!-- OP Side Profile -->
+                            <g transform="translate(36, 330)">
+                                <circle cx="28" cy="24" r="14" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>
+                                <rect x="14" y="42" width="28" height="58" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2"/>
+                                <text x="28" y="28" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="900">OP</text>
+                                <text x="28" y="116" text-anchor="middle" fill="#475569" font-size="10" font-weight="700">上放 / 下取</text>
+                            </g>
+
+                            <!-- Anti-Glare Hood & 15-degree Tilted Scanner (Side View) -->
+                            <g class="cad-hotspot" onclick="inspectPart('scanner')">
+                                <path d="M 412 356 L 412 288 L 544 288 L 544 356" fill="#0f172a" fill-opacity="0.08" stroke="#0f172a" stroke-width="2"/>
+                                <text x="478" y="302" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800">霧黑防反光遮光罩 (關補光)</text>
+                                <!-- Tilted Scanner Camera -->
+                                <g transform="translate(468, 316) rotate(-18)">
+                                    <rect x="-14" y="-8" width="28" height="16" rx="3" fill="#1e293b" stroke="#22d3ee" stroke-width="2"/>
+                                </g>
+                                <text x="518" y="322" fill="#0891b2" font-family="JetBrains Mono" font-size="9.5" font-weight="800">傾角 15°~20°</text>
+                                <!-- Laser cone -->
+                                <polygon id="planBScanCone" points="468,324 446,368 508,368" fill="#22d3ee" opacity="0"/>
+                            </g>
+
+                            <!-- Upper Main Conveyor (Level +0mm) -->
+                            <rect x="120" y="370" width="305" height="18" rx="3" fill="#64748b"/>
+                            <line x1="128" y1="379" x2="418" y2="379" stroke="#38bdf8" stroke-width="2.5" class="belt-forward"/>
+                            <text x="265" y="362" text-anchor="middle" fill="#1e293b" font-size="10.5" font-weight="800">上層：正常進料皮帶 ──▶</text>
+
+                            <!-- Cooling Station Upper Conveyor (Right) -->
+                            <rect x="532" y="370" width="412" height="18" rx="3" fill="#2563eb"/>
+                            <line x1="540" y1="379" x2="936" y2="379" stroke="#93c5fd" stroke-width="2.5" class="belt-forward"/>
+                            <text x="740" y="362" text-anchor="middle" fill="#1d4ed8" font-size="10.5" font-weight="800">進入冷卻緩存站 (需 RUNIN) ──▶</text>
+
+                            <!-- Vertical Lifter Guide Rails & Cylinder -->
+                            <g class="cad-hotspot" onclick="inspectPart('lifter')">
+                                <rect x="428" y="365" width="8" height="128" rx="2" fill="#94a3b8"/>
+                                <rect x="520" y="365" width="8" height="128" rx="2" fill="#94a3b8"/>
+                                <!-- Moving Lifter Platform -->
+                                <g id="planBLifterPlatform" transform="translate(0, 0)">
+                                    <rect x="436" y="370" width="84" height="16" rx="3" fill="#4f46e5" stroke="#1e1b4b" stroke-width="1.5"/>
+                                    <rect x="472" y="386" width="12" height="22" fill="#6366f1"/>
+                                </g>
+                                <text x="572" y="432" fill="#4f46e5" font-family="JetBrains Mono" font-size="10" font-weight="800">↕ 升降行程 120~150mm</text>
+                                <text x="572" y="446" fill="#64748b" font-size="9.5" font-weight="600">(氣缸/電缸驅動)</text>
+                            </g>
+
+                            <!-- Lower Reverse Return Conveyor (Level -140mm) -->
+                            <g class="cad-hotspot" onclick="inspectPart('returnBeltB')">
+                                <rect x="120" y="458" width="308" height="20" rx="3" fill="#16a34a"/>
+                                <line x1="420" y1="468" x2="128" y2="468" stroke="#bbf7d0" stroke-width="3" class="belt-reverse"/>
+                                <text x="275" y="496" text-anchor="middle" fill="#15803d" font-size="11" font-weight="900">◀── 下層回流皮帶 (隱藏於桌體下方，設側開檢修門)</text>
+                                <!-- OP Lower Pick-up Tray -->
+                                <rect x="108" y="446" width="14" height="34" rx="2" fill="#0f172a"/>
+                                <rect x="124" y="438" width="90" height="18" rx="3" fill="#fef9c3" stroke="#ca8a04"/>
+                                <text x="169" y="450" text-anchor="middle" fill="#854d0e" font-size="9" font-weight="800">OP 下層取料槽</text>
+                            </g>
+
+                            <!-- OP End 3-Color Status Tower Lamp (Plan B) -->
+                            <g class="cad-hotspot" onclick="inspectPart('opLamp')" transform="translate(86, 300)">
+                                <rect x="0" y="0" width="24" height="62" rx="6" fill="#0f172a"/>
+                                <circle id="lampBBlue" cx="12" cy="13" r="6" fill="#1e3a8a" stroke="#60a5fa"/>
+                                <circle id="lampBYellow" cx="12" cy="31" r="6" fill="#422006" stroke="#facc15"/>
+                                <circle id="lampBRed" cx="12" cy="49" r="6" fill="#450a0a" stroke="#f87171"/>
+                            </g>
+
+                            <!-- Animated Phone (Plan B Side View) -->
+                            <g id="phoneTokenBSide" transform="translate(148, 354)" opacity="0">
+                                <rect x="0" y="0" width="44" height="14" rx="3" fill="#10b981" stroke="#0f172a" stroke-width="1.8"/>
+                                <rect x="6" y="2" width="32" height="4" rx="1" fill="#ffffff"/>
+                                <text id="phoneTagB" x="22" y="-5" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono" font-size="9.5" font-weight="900">DUT</text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT 4 COLS: LIVE IPC-MES STATE MACHINE & ENGINEERING SPECS -->
+        <aside class="lg:col-span-4 flex flex-col gap-3">
+
+            <!-- Card 1: Real-Time IPC <-> MES Handshake Sequence -->
+            <div class="bg-slate-900 text-slate-100 rounded-2xl border border-slate-700 p-4 shadow-sm">
+                <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-700/80">
+                    <h3 class="text-xs font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+                        <i class="fa-solid fa-microchip"></i>
+                        <span>IPC ↔ MES 即時交握狀態機</span>
+                    </h3>
+                    <span id="simStatusPill" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300 border border-slate-600">
+                        IDLE 待命
+                    </span>
+                </div>
+
+                <!-- 5 Step Progress Track -->
+                <div id="stepList" class="space-y-2 text-xs">
+                    <div id="step1" class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 transition">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-slate-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+                        <div class="flex-1">
+                            <div class="font-bold text-slate-200">到位感測 ON → 阻擋氣缸擋停</div>
+                            <div class="text-[10px] text-slate-400">Sensor 偵測載具進入掃碼判定區</div>
+                        </div>
+                    </div>
+                    <div id="step2" class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 transition">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-slate-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+                        <div class="flex-1">
+                            <div class="font-bold text-slate-200">掃碼槍讀取手機螢幕 QR (DSN)</div>
+                            <div id="step2Sub" class="text-[10px] text-slate-400 font-mono">傾角 15° 防反光 · 關閉內建補光</div>
+                        </div>
+                    </div>
+                    <div id="step3" class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 transition">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-slate-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
+                        <div class="flex-1">
+                            <div class="font-bold text-slate-200">IPC ↔ MES 查詢過站狀態</div>
+                            <div id="step3Sub" class="text-[10px] text-slate-400 font-mono">Timeout: 3.0s · 判定 RUNIN / BYPASS / NG</div>
+                        </div>
+                    </div>
+                    <div id="step4" class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 transition">
+                        <span class="w-5 h-5 rounded-full bg-slate-700 text-slate-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">4</span>
+                        <div class="flex-1">
+                            <div id="step4Title" class="font-bold text-slate-200">機構執行：放行 / 啟動回流結構</div>
+                            <div id="step4Sub" class="text-[10px] text-slate-400">依判定結果切換主線或回流皮帶</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Telemetry Log Line -->
+                <div class="mt-3 bg-slate-950 rounded-lg p-2.5 border border-slate-800 font-mono text-[11px] text-cyan-300 leading-relaxed">
+                    <span class="text-slate-500">LOG &gt;</span> <span id="liveLogText">請點擊上方任一「模擬投料」按鈕檢視完整動作流程。</span>
+                </div>
+            </div>
+
+            <!-- Card 2: Interactive Component DFM Inspector -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-100">
+                    <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                        <i class="fa-solid fa-wrench text-blue-600"></i>
+                        <span>機構細節與 DFM 防呆重點</span>
+                    </h3>
+                    <span id="partBadge" class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] font-bold">點圖切換</span>
+                </div>
+                <div id="partDetailBox" class="text-xs text-slate-600 leading-relaxed space-y-1.5">
+                    <div class="font-extrabold text-slate-900 text-sm">掃碼判定區與光學防反光設計</div>
+                    <p>• 雙軌中心距 <strong>145mm</strong>，配置 <strong>2 支獨立固定式讀碼器</strong>（一軌一槍），搭配霧黑中央隔板避免跨軌串讀。</p>
+                    <p>• 鏡頭傾斜 <strong>15°~20°</strong> 且<strong>關閉內建補光燈</strong>，直接利用手機螢幕自發光成像，並加裝霧黑遮光罩阻隔工廠日光燈反光。</p>
+                </div>
+            </div>
+
+            <!-- Card 3: Active Plan Pros / Cons & Vendor Meeting Checklist -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex-1 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-100">
+                        <h3 id="compareTitle" class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                            <i class="fa-solid fa-scale-balanced text-emerald-600 mr-1.5"></i>方案 A 評估摘要（側邊平移回流）
+                        </h3>
+                        <span id="compareTag" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">首選推薦</span>
+                    </div>
+                    <ul id="compareList" class="text-xs text-slate-600 space-y-2">
+                        <!-- Populated via JS -->
+                    </ul>
+                </div>
+
+                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] font-mono text-slate-500">
+                    <span>單軌目標節拍: ~20.5s</span>
+                    <span class="text-emerald-600 font-bold">掃碼+交握僅 ~2.5s (無瓶頸)</span>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- INTERACTIVE SIMULATION & ANIMATION ENGINE                             -->
+    <!-- ===================================================================== -->
+    <script>
+        let currentPlan = 'A';       // 'A' | 'B'
+        let activeLane = 1;          // 1 (Upper) | 2 (Lower)
+        let isAutoDemo = false;
+        let autoDemoTimer = null;
+
+        // Active simulation object
+        let sim = null;
+
+        // DFM Component Knowledge Base (Clickable hotspots on SVG)
+        const PART_DETAILS = {
+            scanZone: {
+                badge: 'SCAN ZONE',
+                title: '掃碼判定區（約 300~350mm）',
+                bullets: [
+                    '設置於「人工投料站右側」與「冷卻緩存站入口」之間，已過站產品不佔用後段冷卻工位。',
+                    '雙軌各配置 1 組到位光電 Sensor 與阻擋氣缸（Stopper），停穩後再觸發掃碼，避免動態漏讀。',
+                    '建議前站測試軟體將手機螢幕常亮時間設為 ≥ 5 分鐘，防止排隊暗屏。'
+                ]
+            },
+            scanner: {
+                badge: 'OPTICS',
+                title: '手機螢幕 QR Code 讀碼器（2 支獨立）',
+                bullets: [
+                    '因雙軌間距 145mm，採「一軌一槍」獨立調焦，中央加裝霧黑隔板徹底杜絕跨軌誤讀 DSN。',
+                    '鏡頭傾斜 15°~20° 安裝，且關閉讀碼器內建 LED 補光，直接利用手機螢幕背光成像以消除玻璃反光。',
+                    '上方加裝霧面黑鋁遮光罩（高 250~300mm）阻隔廠房天花板日光燈直射。'
+                ]
+            },
+            crossTransfer: {
+                badge: 'PLAN A',
+                title: '頂升橫移機構（Pop-up Cross-Transfer）',
+                bullets: [
+                    '收到 MES「已過站 / 異常」訊號時，掃碼區下方狹縫皮帶頂升，將載具橫移送入下方綠色回流皮帶。',
+                    '上軌（L1）退料時會跨越下軌，PLC 須加入 1.5~2.0s 雙軌互鎖：確認下軌淨空並暫停下軌放行後再橫移。'
+                ]
+            },
+            returnBeltA: {
+                badge: 'CONVEYOR',
+                title: '側邊延伸回流皮帶（對接下緣綠軌）',
+                bullets: [
+                    '將圖面冷卻緩存站下方既有的綠色皮帶向左延伸至 OP 端，結構全開放可視，卡料時 5 秒內即可排除。',
+                    '若連同載具回流，皮帶寬度比照主線設為 100mm，末端須加裝防撞擋塊與「滿料光電感測器」（預留 3~4 台暫存）。'
+                ]
+            },
+            lifter: {
+                badge: 'PLAN B',
+                title: '雙軌獨立升降台（Stroke 120~150mm）',
+                bullets: [
+                    '兩條流道各自配置獨立短段皮帶升降模組（氣缸或電缸驅動），退料時單獨下降至下層回流線。',
+                    '雙軌退料完全獨立、零跨軌互鎖損失，適合高混流比例（>15%）或極致追求 UPH 的情境。'
+                ]
+            },
+            returnBeltB: {
+                badge: 'PLAN B',
+                title: '下層立體回流皮帶（桌體下方）',
+                bullets: [
+                    '利用人工投料站桌體下方空間逆向送回 OP 正下方取料槽，完全不增加機台 Y 軸寬度，不佔產線走道。',
+                    '機台側面務必設計「快拆/側開檢修門」或抽屜式皮帶機構，確保下層卡料時易於維護清潔。'
+                ]
+            },
+            opLamp: {
+                badge: 'POKA-YOKE',
+                title: 'OP 端三色退料指示燈（防呆區分）',
+                bullets: [
+                    '🔵 藍燈（已過站 BYPASS）：MES 確認已完成 RUNIN，OP 直接取出流往下一站。',
+                    '🟡 黃燈（讀碼失敗）：手機休眠暗屏或反光重試失敗，OP 喚醒螢幕後重新放料。',
+                    '🔴 紅燈＋蜂鳴（MES 鎖機/站別錯）：屬於異常品，OP 須立即挑出隔離，嚴禁混入良品！'
+                ]
+            }
+        };
+
+        const PLAN_SUMMARY = {
+            A: {
+                title: '方案 A 評估摘要（側邊平移回流）',
+                tag: '首選推薦',
+                tagCls: 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold',
+                items: [
+                    '<strong class="text-slate-900">空間整合度高：</strong>直接向左延伸圖面下緣既有綠色皮帶至 OP 側。',
+                    '<strong class="text-slate-900">排障最直覺：</strong>全開放式可視結構，發生卡料時現場人員可於 5 秒內手動排除。',
+                    '<strong class="text-amber-700">設計注意點：</strong>上軌（L1）退料橫移經過下軌時，PLC 需鎖定下軌阻擋氣缸約 1.5s 防撞。',
+                    '<strong class="text-blue-700">適用場景：</strong>已過站退料比例較低（&lt;10%）且機台下緣空間允許延伸。'
+                ]
+            },
+            B: {
+                title: '方案 B 評估摘要（下層立體回流）',
+                tag: '省空間 / 零互鎖',
+                tagCls: 'px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-extrabold',
+                items: [
+                    '<strong class="text-slate-900">零增加寬度：</strong>回流皮帶藏於投料桌體下方，完全不壓縮現場人員走道。',
+                    '<strong class="text-slate-900">雙軌零干擾：</strong>上、下軌各自獨立升降回流，另一軌正常投料完全不受影響。',
+                    '<strong class="text-amber-700">設計注意點：</strong>需配兩組升降機構成本略高，且桌體下方須設計側開檢修門方便清潔。',
+                    '<strong class="text-indigo-700">適用場景：</strong>產線通道狹窄、或高頻率混流退料（&gt;15%）須維持最高節拍。'
+                ]
+            }
+        };
+
+        // =====================================================================
+        // PLAN & LANE SWITCHING
+        // =====================================================================
+        function switchPlan(plan) {
+            currentPlan = plan;
+            const activeBtn = 'px-3.5 py-2 rounded-lg text-xs font-extrabold transition flex items-center gap-2 bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow cursor-pointer';
+            const idleBtn = 'px-3.5 py-2 rounded-lg text-xs font-extrabold transition flex items-center gap-2 text-slate-300 hover:text-white cursor-pointer';
+            document.getElementById('btnPlanA').className = plan === 'A' ? activeBtn : idleBtn;
+            document.getElementById('btnPlanB').className = plan === 'B' ? activeBtn : idleBtn;
+
+            document.getElementById('planASvgGroup').classList.toggle('hidden', plan !== 'A');
+            document.getElementById('planBSvgGroup').classList.toggle('hidden', plan !== 'B');
+
+            document.getElementById('cadPlanBadge').textContent = plan === 'A' ? 'PLAN A' : 'PLAN B';
+            document.getElementById('cadTitle').textContent = plan === 'A'
+                ? '俯視機構配置圖 — 側邊平移回流（延伸下緣綠色皮帶）'
+                : '俯視 + 側視雙視圖 — 下層立體回流（雙軌獨立升降台 + 下層皮帶）';
+
+            // Update summary card
+            const info = PLAN_SUMMARY[plan];
+            document.getElementById('compareTitle').innerHTML = `<i class="fa-solid fa-scale-balanced text-emerald-600 mr-1.5"></i>${info.title}`;
+            const tagEl = document.getElementById('compareTag');
+            tagEl.textContent = info.tag;
+            tagEl.className = info.tagCls;
+            document.getElementById('compareList').innerHTML = info.items.map(txt =>
+                `<li class="flex items-start gap-2"><i class="fa-solid fa-angle-right text-cyan-600 mt-0.5 shrink-0"></i><span>${txt}</span></li>`
+            ).join('');
+
+            inspectPart(plan === 'A' ? 'crossTransfer' : 'lifter');
+            resetVisuals();
+        }
+
+        function setLane(lane) {
+            activeLane = lane;
+            document.getElementById('btnLane1').className = lane === 1
+                ? 'px-2.5 py-1 rounded-md font-bold bg-slate-800 text-white cursor-pointer transition'
+                : 'px-2.5 py-1 rounded-md font-bold text-slate-600 hover:text-slate-900 cursor-pointer transition';
+            document.getElementById('btnLane2').className = lane === 2
+                ? 'px-2.5 py-1 rounded-md font-bold bg-slate-800 text-white cursor-pointer transition'
+                : 'px-2.5 py-1 rounded-md font-bold text-slate-600 hover:text-slate-900 cursor-pointer transition';
+        }
+
+        function inspectPart(key) {
+            const p = PART_DETAILS[key];
+            if (!p) return;
+            document.getElementById('partBadge').textContent = p.badge;
+            document.getElementById('partDetailBox').innerHTML = `
+                <div class="font-extrabold text-slate-900 text-sm">${p.title}</div>
+                ${p.bullets.map(b => `<p>• ${b}</p>`).join('')}
+            `;
+        }
+
+        function toggleAutoDemo() {
+            isAutoDemo = !isAutoDemo;
+            document.getElementById('autoDemoLabel').textContent = isAutoDemo ? '自動輪播: 開' : '自動輪播: 關';
+            document.getElementById('btnAutoDemo').className = isAutoDemo
+                ? 'px-2.5 py-1.5 rounded-lg font-bold bg-indigo-600 text-white border border-indigo-500 cursor-pointer transition shadow'
+                : 'px-2.5 py-1.5 rounded-lg font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer transition';
+
+            if (isAutoDemo) {
+                runAutoDemoCycle();
+            } else {
+                clearTimeout(autoDemoTimer);
+            }
+        }
+
+        let demoQueueIdx = 0;
+        const DEMO_SEQUENCE = [
+            { type: 'BYPASS', lane: 1 },
+            { type: 'OK', lane: 2 },
+            { type: 'SCAN_FAIL', lane: 2 },
+            { type: 'MES_NG', lane: 1 }
+        ];
+
+        function runAutoDemoCycle() {
+            if (!isAutoDemo) return;
+            const item = DEMO_SEQUENCE[demoQueueIdx % DEMO_SEQUENCE.length];
+            demoQueueIdx++;
+            setLane(item.lane);
+            triggerSim(item.type);
+        }
+
+        // =====================================================================
+        // STEP UI & LAMP HELPERS
+        // =====================================================================
+        function setStepHighlight(stepIdx, colorType = 'cyan') {
+            const colorMap = {
+                cyan: 'border-cyan-400 bg-cyan-950/60',
+                green: 'border-emerald-400 bg-emerald-950/60',
+                blue: 'border-blue-400 bg-blue-950/60',
+                amber: 'border-amber-400 bg-amber-950/60',
+                red: 'border-rose-400 bg-rose-950/60'
+            };
+            for (let i = 1; i <= 4; i++) {
+                const el = document.getElementById(`step${i}`);
+                if (!el) continue;
+                if (i === stepIdx) {
+                    el.className = `flex items-center gap-2.5 p-2 rounded-lg border transition ${colorMap[colorType] || colorMap.cyan}`;
+                } else if (i < stepIdx) {
+                    el.className = 'flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/40 border border-emerald-500/35 opacity-80 transition';
+                } else {
+                    el.className = 'flex items-center gap-2.5 p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 opacity-60 transition';
+                }
+            }
+        }
+
+        function setOpLamps(activeColor) {
+            const setFill = (id, col) => {
+                const el = document.getElementById(id);
+                if (el) el.setAttribute('fill', col);
+            };
+            // Plan A lamps
+            setFill('lampABlue', activeColor === 'blue' ? '#3b82f6' : '#1e3a8a');
+            setFill('lampAYellow', activeColor === 'yellow' ? '#facc15' : '#422006');
+            setFill('lampARed', activeColor === 'red' ? '#ef4444' : '#450a0a');
+            // Plan B lamps
+            setFill('lampBBlue', activeColor === 'blue' ? '#3b82f6' : '#1e3a8a');
+            setFill('lampBYellow', activeColor === 'yellow' ? '#facc15' : '#422006');
+            setFill('lampBRed', activeColor === 'red' ? '#ef4444' : '#450a0a');
+        }
+
+        function resetVisuals() {
+            sim = null;
+            document.getElementById('phoneTokenA').setAttribute('opacity', '0');
+            document.getElementById('phoneTokenBTop').setAttribute('opacity', '0');
+            document.getElementById('phoneTokenBSide').setAttribute('opacity', '0');
+            document.getElementById('planAScanBeam1').setAttribute('opacity', '0');
+            document.getElementById('planAScanBeam2').setAttribute('opacity', '0');
+            document.getElementById('planBScanCone').setAttribute('opacity', '0');
+            document.getElementById('planAInterlockBadge').setAttribute('opacity', '0');
+            document.getElementById('planBLifterPlatform').setAttribute('transform', 'translate(0, 0)');
+            setOpLamps(null);
+            setStepHighlight(0);
+            document.getElementById('simStatusPill').textContent = 'IDLE 待命';
+            document.getElementById('simStatusPill').className = 'px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300 border border-slate-600';
+        }
+
+        // =====================================================================
+        // TRIGGER SIMULATION (OK / BYPASS / SCAN_FAIL / MES_NG)
+        // =====================================================================
+        function triggerSim(scenario) {
+            clearTimeout(autoDemoTimer);
+            setOpLamps(null);
+            document.getElementById('planAInterlockBadge').setAttribute('opacity', '0');
+            document.getElementById('planBLifterPlatform').setAttribute('transform', 'translate(0, 0)');
+
+            const cfgMap = {
+                OK:        { color: '#10b981', tag: 'RUNIN',  pill: '需 RUNIN',  pillCls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50', stepCol: 'green', lamp: null,     dsn: 'DSN-A948210' },
+                BYPASS:    { color: '#2563eb', tag: 'BYPASS', pill: '已過站退回', pillCls: 'bg-blue-500/20 text-blue-300 border-blue-500/50',          stepCol: 'blue',  lamp: 'blue',   dsn: 'DSN-B772019' },
+                SCAN_FAIL: { color: '#eab308', tag: 'NO-QR',  pill: '讀碼失敗',   pillCls: 'bg-amber-500/20 text-amber-300 border-amber-500/50',       stepCol: 'amber', lamp: 'yellow', dsn: 'READ_TIMEOUT' },
+                MES_NG:    { color: '#ef4444', tag: 'LOCKED', pill: 'MES 異常',   pillCls: 'bg-rose-500/20 text-rose-300 border-rose-500/50',          stepCol: 'red',   lamp: 'red',    dsn: 'DSN-E004192' }
+            };
+            const cfg = cfgMap[scenario] || cfgMap.OK;
+
+            // Colorize tokens
+            document.querySelector('#phoneTokenA rect').setAttribute('fill', cfg.color);
+            document.getElementById('phoneTagA').textContent = cfg.tag;
+            document.querySelector('#phoneTokenBTop rect').setAttribute('fill', cfg.color);
+            document.querySelector('#phoneTokenBSide rect').setAttribute('fill', cfg.color);
+            document.getElementById('phoneTagB').textContent = cfg.tag;
+
+            const pillEl = document.getElementById('simStatusPill');
+            pillEl.textContent = cfg.pill;
+            pillEl.className = `px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${cfg.pillCls}`;
+
+            sim = {
+                plan: currentPlan,
+                lane: activeLane,
+                scenario: scenario,
+                cfg: cfg,
+                phase: 'FEED_IN',
+                t: 0
+            };
+
+            setStepHighlight(1, 'cyan');
+            document.getElementById('step2Sub').textContent = `掃碼槍 QR-${activeLane} 準備觸發...`;
+            document.getElementById('step3Sub').textContent = '等待 DSN 傳送至 IPC...';
+            document.getElementById('step4Sub').textContent = '等待判定結果...';
+            document.getElementById('liveLogText').textContent = `[L${activeLane}] OP 放料進入人工投料站，朝掃碼判定區輸送中...`;
+        }
+
+        // =====================================================================
+        // 60 FPS ANIMATION LOOP
+        // =====================================================================
+        function updateSimulationFrame() {
+            if (!sim) return;
+
+            sim.t += 0.018;
+            const isReturn = sim.scenario !== 'OK';
+
+            if (sim.plan === 'A') {
+                // PLAN A COORDINATES
+                const startX = 148;
+                const scanX = 458;
+                const exitX = 870;
+                const laneY = sim.lane === 1 ? 121 : 221;
+                const returnY = 400;
+                const opReturnX = 146;
+                const token = document.getElementById('phoneTokenA');
+                const beam = document.getElementById(sim.lane === 1 ? 'planAScanBeam1' : 'planAScanBeam2');
+                token.setAttribute('opacity', '1');
+
+                if (sim.phase === 'FEED_IN') {
+                    const p = Math.min(1, sim.t / 1.1);
+                    const x = startX + (scanX - startX) * p;
+                    token.setAttribute('transform', `translate(${x.toFixed(1)}, ${laneY})`);
+                    if (p >= 1) {
+                        sim.phase = 'SCANNING';
+                        sim.t = 0;
+                        setStepHighlight(2, 'cyan');
+                        beam.setAttribute('opacity', '0.75');
+                        beam.classList.add('scan-beam-active');
+                        document.getElementById('step2Sub').textContent = sim.scenario === 'SCAN_FAIL'
+                            ? `QR-${sim.lane} 重試 2 次失敗 (螢幕休眠/反光)`
+                            : `QR-${sim.lane} 讀取成功 → ${sim.cfg.dsn}`;
+                        document.getElementById('liveLogText').textContent = `[L${sim.lane}] 阻擋氣缸擋停，QR-${sim.lane} 正在掃描手機螢幕二維碼...`;
+                    }
+                } else if (sim.phase === 'SCANNING') {
+                    if (sim.t >= 0.85) {
+                        beam.setAttribute('opacity', '0');
+                        beam.classList.remove('scan-beam-active');
+                        sim.phase = 'MES_QUERY';
+                        sim.t = 0;
+                        setStepHighlight(3, sim.cfg.stepCol);
+                        if (sim.scenario === 'OK') {
+                            document.getElementById('step3Sub').textContent = `MES 回覆: 未過站 → 需執行 RUNIN (放行)`;
+                            document.getElementById('liveLogText').textContent = `[IPC↔MES] ${sim.cfg.dsn} 查詢結果：需進行 RUNIN，阻擋氣缸降下放行！`;
+                        } else if (sim.scenario === 'BYPASS') {
+                            document.getElementById('step3Sub').textContent = `MES 回覆: 已過站 (BYPASS) → 免測退回`;
+                            document.getElementById('liveLogText').textContent = `[IPC↔MES] ${sim.cfg.dsn} 已過站免測！啟動頂升橫移至下緣回流皮帶。`;
+                        } else if (sim.scenario === 'SCAN_FAIL') {
+                            document.getElementById('step3Sub').textContent = `無 DSN (略過 MES) → 觸發防呆退回`;
+                            document.getElementById('liveLogText').textContent = `[WARN] 螢幕讀碼失敗！啟動回流退回 OP 端喚醒重投。`;
+                        } else {
+                            document.getElementById('step3Sub').textContent = `MES 回覆: 鎖機 / 站別異常 (NG) → 隔離退回`;
+                            document.getElementById('liveLogText').textContent = `[ALARM] ${sim.cfg.dsn} MES 鎖機異常！退回 OP 並亮紅燈告警。`;
+                        }
+                    }
+                } else if (sim.phase === 'MES_QUERY') {
+                    if (sim.t >= 0.75) {
+                        sim.t = 0;
+                        setStepHighlight(4, sim.cfg.stepCol);
+                        if (!isReturn) {
+                            sim.phase = 'EXIT_COOLING';
+                            document.getElementById('step4Sub').textContent = '阻擋氣缸開啟 → 進入冷卻緩存站';
+                        } else {
+                            sim.phase = 'CROSS_TRANSFER';
+                            document.getElementById('step4Sub').textContent = sim.lane === 1
+                                ? '啟動雙軌互鎖 → 上軌頂升橫移至回流皮帶'
+                                : '下軌頂升橫移至下緣回流皮帶';
+                            if (sim.lane === 1) {
+                                document.getElementById('planAInterlockBadge').setAttribute('opacity', '1');
+                            }
+                        }
+                    }
+                } else if (sim.phase === 'EXIT_COOLING') {
+                    const p = Math.min(1, sim.t / 1.2);
+                    const x = scanX + (exitX - scanX) * p;
+                    token.setAttribute('transform', `translate(${x.toFixed(1)}, ${laneY})`);
+                    if (p >= 1) {
+                        finishSimCycle(`[DONE] ${sim.cfg.dsn} 已順利進入冷卻緩存站進行 RUNIN。`);
+                    }
+                } else if (sim.phase === 'CROSS_TRANSFER') {
+                    const p = Math.min(1, sim.t / 0.95);
+                    const y = laneY + (returnY - laneY) * p;
+                    token.setAttribute('transform', `translate(${scanX}, ${y.toFixed(1)})`);
+                    if (p >= 1) {
+                        document.getElementById('planAInterlockBadge').setAttribute('opacity', '0');
+                        sim.phase = 'RETURN_BELT';
+                        sim.t = 0;
+                        document.getElementById('liveLogText').textContent = `[回流皮帶] 逆向傳送回 OP 端緩衝區...`;
+                    }
+                } else if (sim.phase === 'RETURN_BELT') {
+                    const p = Math.min(1, sim.t / 1.15);
+                    const x = scanX + (opReturnX - scanX) * p;
+                    token.setAttribute('transform', `translate(${x.toFixed(1)}, ${returnY})`);
+                    if (p >= 1) {
+                        setOpLamps(sim.cfg.lamp);
+                        const lampText = sim.cfg.lamp === 'blue' ? '藍燈亮起（已過站免測）' : sim.cfg.lamp === 'yellow' ? '黃燈亮起（喚醒螢幕復投）' : '紅燈亮起（異常隔離）';
+                        finishSimCycle(`[OP 退料完成] 產品已抵達回流緩衝區，${lampText}！`);
+                    }
+                }
+            } else {
+                // PLAN B COORDINATES (Synchronized Top View + Side View)
+                const startX = 148;
+                const scanX = 456;
+                const exitX = 870;
+                const opReturnX = 146;
+                const topLaneY = sim.lane === 1 ? 95 : 167;
+                const upperZ = 354;
+                const lowerZ = 442;
+
+                const tokenTop = document.getElementById('phoneTokenBTop');
+                const tokenSide = document.getElementById('phoneTokenBSide');
+                const lifter = document.getElementById('planBLifterPlatform');
+                const cone = document.getElementById('planBScanCone');
+
+                tokenTop.setAttribute('opacity', '1');
+                tokenSide.setAttribute('opacity', '1');
+
+                if (sim.phase === 'FEED_IN') {
+                    const p = Math.min(1, sim.t / 1.1);
+                    const x = startX + (scanX - startX) * p;
+                    tokenTop.setAttribute('transform', `translate(${x.toFixed(1)}, ${topLaneY})`);
+                    tokenSide.setAttribute('transform', `translate(${x.toFixed(1)}, ${upperZ})`);
+                    if (p >= 1) {
+                        sim.phase = 'SCANNING';
+                        sim.t = 0;
+                        setStepHighlight(2, 'cyan');
+                        cone.setAttribute('opacity', '0.45');
+                        cone.classList.add('scan-beam-active');
+                        document.getElementById('step2Sub').textContent = sim.scenario === 'SCAN_FAIL'
+                            ? `QR-${sim.lane} (15°傾角) 讀碼失敗`
+                            : `QR-${sim.lane} (15°傾角) 讀取成功 → ${sim.cfg.dsn}`;
+                        document.getElementById('liveLogText').textContent = `[L${sim.lane}] 抵達升降台掃碼區，遮光罩內 15° 讀碼器讀取螢幕 QR...`;
+                    }
+                } else if (sim.phase === 'SCANNING') {
+                    if (sim.t >= 0.85) {
+                        cone.setAttribute('opacity', '0');
+                        cone.classList.remove('scan-beam-active');
+                        sim.phase = 'MES_QUERY';
+                        sim.t = 0;
+                        setStepHighlight(3, sim.cfg.stepCol);
+                        document.getElementById('step3Sub').textContent = sim.scenario === 'OK'
+                            ? 'MES 回覆: 需 RUNIN → 上層放行'
+                            : sim.scenario === 'BYPASS'
+                            ? 'MES 回覆: 已過站 (BYPASS) → 獨立升降下降'
+                            : sim.scenario === 'SCAN_FAIL'
+                            ? '無 DSN → 升降台下降退回 OP'
+                            : 'MES 鎖機異常 (NG) → 升降台下降隔離';
+                    }
+                } else if (sim.phase === 'MES_QUERY') {
+                    if (sim.t >= 0.7) {
+                        sim.t = 0;
+                        setStepHighlight(4, sim.cfg.stepCol);
+                        if (!isReturn) {
+                            sim.phase = 'EXIT_COOLING';
+                            document.getElementById('step4Sub').textContent = '上層皮帶直接放行進入冷卻緩存站';
+                        } else {
+                            sim.phase = 'LIFT_DOWN';
+                            document.getElementById('step4Sub').textContent = `L${sim.lane} 獨立升降台下降 140mm（不影響另一軌）`;
+                            document.getElementById('liveLogText').textContent = `[Plan B] L${sim.lane} 獨立升降台下降至下層回流皮帶，雙軌零互鎖！`;
+                        }
+                    }
+                } else if (sim.phase === 'EXIT_COOLING') {
+                    const p = Math.min(1, sim.t / 1.2);
+                    const x = scanX + (exitX - scanX) * p;
+                    tokenTop.setAttribute('transform', `translate(${x.toFixed(1)}, ${topLaneY})`);
+                    tokenSide.setAttribute('transform', `translate(${x.toFixed(1)}, ${upperZ})`);
+                    if (p >= 1) {
+                        finishSimCycle(`[DONE] ${sim.cfg.dsn} 已由上層主線進入冷卻緩存站。`);
+                    }
+                } else if (sim.phase === 'LIFT_DOWN') {
+                    const p = Math.min(1, sim.t / 0.85);
+                    const dy = (lowerZ - upperZ) * p;
+                    lifter.setAttribute('transform', `translate(0, ${dy.toFixed(1)})`);
+                    tokenSide.setAttribute('transform', `translate(${scanX}, ${(upperZ + dy).toFixed(1)})`);
+                    tokenTop.setAttribute('opacity', (1 - p * 0.65).toFixed(2)); // fades in top view as it goes underneath
+                    if (p >= 1) {
+                        sim.phase = 'RETURN_BELT';
+                        sim.t = 0;
+                        document.getElementById('liveLogText').textContent = `[下層回流皮帶] 逆向送回 OP 正下方取料槽...`;
+                    }
+                } else if (sim.phase === 'RETURN_BELT') {
+                    const p = Math.min(1, sim.t / 1.15);
+                    const x = scanX + (opReturnX - scanX) * p;
+                    tokenSide.setAttribute('transform', `translate(${x.toFixed(1)}, ${lowerZ})`);
+                    tokenTop.setAttribute('transform', `translate(${x.toFixed(1)}, ${topLaneY})`);
+                    tokenTop.setAttribute('opacity', '0.35');
+                    // Lift platform returns to home after phone leaves
+                    if (p > 0.3) {
+                        const retP = Math.min(1, (p - 0.3) / 0.5);
+                        const dy = (lowerZ - upperZ) * (1 - retP);
+                        lifter.setAttribute('transform', `translate(0, ${dy.toFixed(1)})`);
+                    }
+                    if (p >= 1) {
+                        lifter.setAttribute('transform', 'translate(0, 0)');
+                        setOpLamps(sim.cfg.lamp);
+                        const lampText = sim.cfg.lamp === 'blue' ? '藍燈亮起（已過站免測）' : sim.cfg.lamp === 'yellow' ? '黃燈亮起（喚醒復投）' : '紅燈亮起（異常隔離）';
+                        finishSimCycle(`[OP 下層取料] 產品已送達下層取料槽，${lampText}！`);
+                    }
+                }
+            }
+        }
+
+        function finishSimCycle(msg) {
+            document.getElementById('liveLogText').textContent = msg;
+            sim = null;
+            if (isAutoDemo) {
+                autoDemoTimer = setTimeout(runAutoDemoCycle, 1400);
+            }
+        }
+
+        function animateLoop() {
+            updateSimulationFrame();
+            requestAnimationFrame(animateLoop);
+        }
+
+        window.onload = function () {
+            switchPlan('A');
+            animateLoop();
+            // Run an initial Bypass demo so user sees movement immediately
+            setTimeout(() => triggerSim('BYPASS'), 500);
+        };
+    </script>
+</body>
+</html>
