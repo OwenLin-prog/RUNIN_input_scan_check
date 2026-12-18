@@ -288,6 +288,11 @@
                             </g>
 
                             <!-- OVERHEAD Y-Z AXIS GANTRY BEAM (Spans Top Return Belt <-> L1 <-> L2) -->
+                            <g class="cad-hotspot" onclick="inspectPart('yzGantry')">
+                                <rect x="488" y="26" width="16" height="292" rx="4" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8"/>
+                                <line x1="496" y1="32" x2="496" y2="312" stroke="#6366f1" stroke-width="2" stroke-dasharray="6 4"/>
+                            </g>
+
                             <!-- Animated Phone / Carrier Token (Plan A - Primary / L1 in Dual Mode) -->
                             <g id="phoneTokenA" transform="translate(148, 263)" opacity="0">
                                 <rect id="phoneBodyA" x="0" y="0" width="44" height="28" rx="5" fill="#10b981" stroke="#0f172a" stroke-width="2"/>
@@ -384,6 +389,13 @@
                                 <rect x="14" y="42" width="28" height="58" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2"/>
                                 <text x="28" y="28" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="900">OP</text>
                                 <text x="28" y="116" text-anchor="middle" fill="#475569" font-size="10" font-weight="700">上放 / 下取</text>
+                            </g>
+
+                            <!-- OP 2-Color Lamp (Plan B Side View) -->
+                            <g class="cad-hotspot" onclick="inspectPart('opLamp')" transform="translate(32, 464)">
+                                <rect x="0" y="0" width="64" height="28" rx="7" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+                                <circle id="lampBBlue" cx="20" cy="14" r="6.5" fill="#1e3a8a" stroke="#60a5fa" stroke-width="1.2"/>
+                                <circle id="lampBYellow" cx="44" cy="14" r="6.5" fill="#422006" stroke="#facc15" stroke-width="1.2"/>
                             </g>
 
                             <!-- Anti-Glare Hood & 15-degree Tilted Scanner (Side View) -->
@@ -544,6 +556,13 @@
     <!-- ===================================================================== -->
     <script>
         let currentPlan = 'A';       // 'A' (Plan A-2 Overhead Y-Z) | 'B' (Lower Lifter)
+        let activeLane = 2;          // 1 (Upper L1) | 2 (Lower L2)
+        let sim = null;              // Active simulation state machine object
+        let isAutoDemo = false;      // Auto demo loop flag
+        let autoDemoTimer = null;    // Timeout handle for auto demo
+        let autoCycleIdx = 0;        // Auto demo sequence index
+        let lastFrameTime = 0;       // Timestamp for delta time calculation
+
         // Scenario Configuration (OK / BYPASS / SCAN_FAIL / DUAL_BYPASS)
         const SCENARIOS = {
             OK: {
